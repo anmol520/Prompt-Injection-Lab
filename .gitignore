@@ -3,4 +3,5 @@ dist/
 .env
 data/lab.sqlite
 data/lab.sqlite-*
+backups/
 *.log
