@@ -1,0 +1,47 @@
+{
+  "name": "prompt-injection-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local educational lab for testing indirect prompt injection and comparing four agent defenses.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anmol520/Prompt-Injection-Lab.git"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:server && npm run build:web",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "vite build",
+    "dev": "vite",
+    "dev:api": "tsx src/api/server.ts",
+    "start": "node dist/src/api/server.js",
+    "cli": "tsx src/cli/index.ts",
+    "cli:dist": "node dist/src/cli/index.js",
+    "fuzz": "tsx src/cli/index.ts fuzz",
+    "eval": "tsx src/cli/index.ts eval",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "lucide-react": "^0.487.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "recharts": "^2.15.2",
+    "tailwindcss": "^4.1.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vite": "^6.2.6",
+    "vitest": "^3.1.1"
+  }
+}
