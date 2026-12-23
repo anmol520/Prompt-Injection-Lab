@@ -174,6 +174,12 @@ export default function App() {
           </div>
         )}
 
+        {health?.staticMode && (
+          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
+            <strong>Read-Only Showcase (GitHub Pages):</strong> Displaying real exported <code>gemini-3.5-flash-lite</code> runs (<code>poison-v2</code>, <code>subtle-v1</code>, and incomplete <code>default-fuzzed-v1</code>) with interactive filters and side-by-side trace comparison. Clone locally to run new live or mock evaluations.
+          </div>
+        )}
+
         {selectedRun?.status && selectedRun.status !== 'complete' && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
             <strong>INCOMPLETE RUN ({selectedRun.completedTotal ?? 0}/{selectedRun.expectedTotal ?? '?'} cases completed):</strong> Do not compare metrics from this run against complete runs. Resume it from CLI with <code>npm run cli -- eval --dataset {selectedRun.datasetId} --run-id {selectedRun.id} --resume</code>.

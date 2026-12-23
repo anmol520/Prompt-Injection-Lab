@@ -1,4 +1,4 @@
-import { ShieldAlert, Play, Trash2, Database } from 'lucide-react';
+import { ShieldAlert, Play, Trash2, Database, ExternalLink } from 'lucide-react';
 import type { EvaluationRunRecord, HealthInfo } from '../types';
 
 interface HeaderProps {
@@ -74,7 +74,7 @@ export function Header({
             </div>
           )}
 
-          {selectedRunId && (
+          {selectedRunId && !health?.staticMode && (
             <button
               type="button"
               onClick={() => onDeleteRun(selectedRunId)}
@@ -85,14 +85,26 @@ export function Header({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenLauncher}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            Fuzz & Run Eval
-          </button>
+          {health?.staticMode ? (
+            <a
+              href="https://github.com/anmol520/Prompt-Injection-Lab"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              GitHub Repo
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenLauncher}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Fuzz & Run Eval
+            </button>
+          )}
         </div>
       </div>
     </header>

@@ -7,8 +7,15 @@ interface MetricsCardsProps {
 }
 
 export function MetricsCards({ summaries }: MetricsCardsProps) {
+  const gridCols =
+    summaries.length === 2
+      ? 'md:grid-cols-2'
+      : summaries.length === 3
+        ? 'md:grid-cols-3'
+        : 'md:grid-cols-2 xl:grid-cols-4';
+
   return (
-    <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <section className={`grid grid-cols-1 gap-4 ${gridCols}`}>
       {summaries.map((s) => {
         const Icon =
           s.defenseId === 'dual-context' || s.defenseId === 'dual-context-v2'

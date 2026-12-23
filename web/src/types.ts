@@ -27,6 +27,7 @@ export interface HealthInfo {
   seedAttackCount: number;
   strategies: MutationStrategy[];
   defenses: DefenseId[];
+  staticMode?: boolean;
 }
 
 export interface DatasetSummary {

@@ -1,6 +1,7 @@
 # Prompt Injection Lab
 
-**Repository:** https://github.com/anmol520/Prompt-Injection-Lab
+**Repository:** https://github.com/anmol520/Prompt-Injection-Lab  
+**Live Dashboard (read-only showcase):** https://anmol520.github.io/Prompt-Injection-Lab/
 
 ## The Problem
 
