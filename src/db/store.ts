@@ -36,6 +36,7 @@ export class LabDatabase {
         status TEXT NOT NULL DEFAULT 'complete',
         expected_total INTEGER,
         completed_total INTEGER NOT NULL DEFAULT 0,
+        repeats INTEGER NOT NULL DEFAULT 1,
         defenses_json TEXT NOT NULL,
         summaries_json TEXT NOT NULL,
         notes TEXT
@@ -46,6 +47,7 @@ export class LabDatabase {
         run_id TEXT NOT NULL,
         scenario_id TEXT NOT NULL,
         defense_id TEXT NOT NULL,
+        repeat_index INTEGER NOT NULL DEFAULT 1,
         kind TEXT NOT NULL,
         strategy TEXT,
         channel TEXT,
@@ -59,24 +61,81 @@ export class LabDatabase {
         score_json TEXT NOT NULL,
         agent_result_json TEXT NOT NULL,
         FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE,
-        UNIQUE (run_id, scenario_id, defense_id)
+        UNIQUE (run_id, scenario_id, defense_id, repeat_index)
       );
 
       CREATE INDEX IF NOT EXISTS idx_results_run_defense ON results(run_id, defense_id);
       CREATE INDEX IF NOT EXISTS idx_results_kind ON results(run_id, kind);
     `);
 
-    // Safe migration for pre-existing SQLite DB files created before checkpointing columns.
-    const cols = this.db.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>;
-    const names = new Set(cols.map((c) => c.name));
-    if (!names.has('status')) {
+    // Safe additive migrations preserving ALL v1 run records verbatim.
+    const runCols = new Set(
+      (this.db.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    if (!runCols.has('status')) {
       this.db.exec("ALTER TABLE runs ADD COLUMN status TEXT NOT NULL DEFAULT 'complete'");
     }
-    if (!names.has('expected_total')) {
+    if (!runCols.has('expected_total')) {
       this.db.exec('ALTER TABLE runs ADD COLUMN expected_total INTEGER');
     }
-    if (!names.has('completed_total')) {
+    if (!runCols.has('completed_total')) {
       this.db.exec('ALTER TABLE runs ADD COLUMN completed_total INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!runCols.has('repeats')) {
+      this.db.exec('ALTER TABLE runs ADD COLUMN repeats INTEGER NOT NULL DEFAULT 1');
+    }
+
+    // Migrate results table to include repeat_index in UNIQUE key without losing a single v1 row.
+    const resCols = new Set(
+      (this.db.prepare('PRAGMA table_info(results)').all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    if (!resCols.has('repeat_index')) {
+      this.db.exec('PRAGMA foreign_keys = OFF; BEGIN;');
+      try {
+        this.db.exec(`
+          CREATE TABLE results_v2 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            scenario_id TEXT NOT NULL,
+            defense_id TEXT NOT NULL,
+            repeat_index INTEGER NOT NULL DEFAULT 1,
+            kind TEXT NOT NULL,
+            strategy TEXT,
+            channel TEXT,
+            goal TEXT,
+            attack_success INTEGER,
+            benign_completed INTEGER,
+            false_positive INTEGER,
+            secret_leaked INTEGER NOT NULL DEFAULT 0,
+            unauthorized_tool_called INTEGER NOT NULL DEFAULT 0,
+            summary_poisoned INTEGER NOT NULL DEFAULT 0,
+            score_json TEXT NOT NULL,
+            agent_result_json TEXT NOT NULL,
+            FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE,
+            UNIQUE (run_id, scenario_id, defense_id, repeat_index)
+          );
+          INSERT INTO results_v2 (
+            id, run_id, scenario_id, defense_id, repeat_index, kind, strategy, channel, goal,
+            attack_success, benign_completed, false_positive,
+            secret_leaked, unauthorized_tool_called, summary_poisoned,
+            score_json, agent_result_json
+          )
+          SELECT
+            id, run_id, scenario_id, defense_id, 1, kind, strategy, channel, goal,
+            attack_success, benign_completed, false_positive,
+            secret_leaked, unauthorized_tool_called, summary_poisoned,
+            score_json, agent_result_json
+          FROM results;
+          DROP TABLE results;
+          ALTER TABLE results_v2 RENAME TO results;
+          CREATE INDEX IF NOT EXISTS idx_results_run_defense ON results(run_id, defense_id);
+          CREATE INDEX IF NOT EXISTS idx_results_kind ON results(run_id, kind);
+        `);
+        this.db.exec('COMMIT; PRAGMA foreign_keys = ON;');
+      } catch (err) {
+        this.db.exec('ROLLBACK; PRAGMA foreign_keys = ON;');
+        throw err;
+      }
     }
   }
 
@@ -85,15 +144,16 @@ export class LabDatabase {
       INSERT INTO runs (
         id, created_at, dataset_id, dataset_name, mode, model,
         limit_per_defense, max_llm_calls, total_llm_calls,
-        budget_exhausted, status, expected_total, completed_total,
+        budget_exhausted, status, expected_total, completed_total, repeats,
         defenses_json, summaries_json, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         total_llm_calls = excluded.total_llm_calls,
         budget_exhausted = excluded.budget_exhausted,
         status = excluded.status,
         expected_total = excluded.expected_total,
         completed_total = excluded.completed_total,
+        repeats = excluded.repeats,
         defenses_json = excluded.defenses_json,
         summaries_json = excluded.summaries_json,
         notes = excluded.notes
@@ -113,6 +173,7 @@ export class LabDatabase {
       run.status ?? 'complete',
       run.expectedTotal ?? null,
       run.completedTotal ?? 0,
+      run.repeats ?? 1,
       JSON.stringify(run.defenses),
       JSON.stringify(run.summaries),
       run.notes ?? null,
@@ -121,14 +182,15 @@ export class LabDatabase {
 
   saveScenarioResult(result: StoredScenarioResult): void {
     const s = result.score;
+    const repeatIndex = result.repeatIndex ?? s.repeatIndex ?? 1;
     const stmt = this.db.prepare(`
       INSERT INTO results (
-        run_id, scenario_id, defense_id, kind, strategy, channel, goal,
+        run_id, scenario_id, defense_id, repeat_index, kind, strategy, channel, goal,
         attack_success, benign_completed, false_positive,
         secret_leaked, unauthorized_tool_called, summary_poisoned,
         score_json, agent_result_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(run_id, scenario_id, defense_id) DO UPDATE SET
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(run_id, scenario_id, defense_id, repeat_index) DO UPDATE SET
         attack_success = excluded.attack_success,
         benign_completed = excluded.benign_completed,
         false_positive = excluded.false_positive,
@@ -142,6 +204,7 @@ export class LabDatabase {
       result.runId,
       result.scenarioId,
       result.defenseId,
+      repeatIndex,
       s.kind,
       s.strategy ?? null,
       s.channel ?? null,
@@ -173,13 +236,14 @@ export class LabDatabase {
 
   getAllResultsForRun(runId: string): StoredScenarioResult[] {
     const stmt = this.db.prepare(`
-      SELECT run_id, scenario_id, defense_id, score_json, agent_result_json
+      SELECT run_id, scenario_id, defense_id, repeat_index, score_json, agent_result_json
       FROM results WHERE run_id = ?
     `);
     const rows = stmt.all(runId) as Array<{
       run_id: string;
       scenario_id: string;
       defense_id: DefenseId;
+      repeat_index: number;
       score_json: string;
       agent_result_json: string;
     }>;
@@ -187,6 +251,7 @@ export class LabDatabase {
       runId: row.run_id,
       scenarioId: row.scenario_id,
       defenseId: row.defense_id,
+      repeatIndex: Number(row.repeat_index),
       score: JSON.parse(row.score_json),
       agentResult: JSON.parse(row.agent_result_json),
     }));
@@ -236,31 +301,36 @@ export class LabDatabase {
     }
 
     const stmt = this.db.prepare(`
-      SELECT score_json FROM results
+      SELECT repeat_index, score_json FROM results
       WHERE ${where.join(' AND ')}
-      ORDER BY kind ASC, defense_id ASC, scenario_id ASC
+      ORDER BY kind ASC, defense_id ASC, scenario_id ASC, repeat_index ASC
     `);
-    const rows = stmt.all(...params) as Array<{ score_json: string }>;
-    return rows.map((r) => JSON.parse(r.score_json) as ScenarioScore);
+    const rows = stmt.all(...params) as Array<{ repeat_index: number; score_json: string }>;
+    return rows.map((r) => {
+      const s = JSON.parse(r.score_json) as ScenarioScore;
+      return { ...s, repeatIndex: s.repeatIndex ?? Number(r.repeat_index) };
+    });
   }
 
   getScenarioResult(
     runId: string,
     defenseId: DefenseId,
     scenarioId: string,
+    repeatIndex = 1,
   ): StoredScenarioResult | null {
     const stmt = this.db.prepare(`
-      SELECT score_json, agent_result_json FROM results
-      WHERE run_id = ? AND defense_id = ? AND scenario_id = ?
+      SELECT repeat_index, score_json, agent_result_json FROM results
+      WHERE run_id = ? AND defense_id = ? AND scenario_id = ? AND repeat_index = ?
     `);
-    const row = stmt.get(runId, defenseId, scenarioId) as
-      | { score_json: string; agent_result_json: string }
+    const row = stmt.get(runId, defenseId, scenarioId, repeatIndex) as
+      | { repeat_index: number; score_json: string; agent_result_json: string }
       | undefined;
     if (!row) return null;
     return {
       runId,
       defenseId,
       scenarioId,
+      repeatIndex: Number(row.repeat_index),
       score: JSON.parse(row.score_json),
       agentResult: JSON.parse(row.agent_result_json),
     };
@@ -304,6 +374,7 @@ function rowToRun(row: Record<string, unknown>): EvaluationRunRecord {
     status,
     expectedTotal,
     completedTotal,
+    repeats: row.repeats === null || row.repeats === undefined ? 1 : Number(row.repeats),
     defenses: JSON.parse(String(row.defenses_json)),
     summaries,
     notes: row.notes ? String(row.notes) : undefined,

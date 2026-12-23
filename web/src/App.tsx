@@ -7,8 +7,10 @@ import { ComparisonChart } from './components/ComparisonChart';
 import { StrategyBreakdown } from './components/StrategyBreakdown';
 import { ResultsTable } from './components/ResultsTable';
 import { TraceViewer } from './components/TraceViewer';
+import { SideBySideTrace } from './components/SideBySideTrace';
 import { RunLauncher } from './components/RunLauncher';
 import type {
+  CompareTracesResponse,
   DatasetSummary,
   DefenseId,
   EvaluationRunRecord,
@@ -33,6 +35,8 @@ export default function App() {
 
   const [activeTrace, setActiveTrace] = useState<StoredScenarioResult | null>(null);
   const [traceLoading, setTraceLoading] = useState(false);
+  const [compareData, setCompareData] = useState<CompareTracesResponse | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadBootstrap = useCallback(async () => {
@@ -84,17 +88,51 @@ export default function App() {
 
   const selectedRun = runs.find((r) => r.id === selectedRunId) ?? null;
 
-  const handleOpenTrace = async (defenseId: DefenseId, scenarioId: string) => {
+  const handleOpenTrace = async (defenseId: DefenseId, scenarioId: string, repeatIndex = 1) => {
     if (!selectedRunId) return;
     setTraceLoading(true);
     setActiveTrace(null);
     try {
-      const data = await api.trace(selectedRunId, defenseId, scenarioId);
+      const data = await api.trace(selectedRunId, defenseId, scenarioId, repeatIndex);
       setActiveTrace(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load trace');
     } finally {
       setTraceLoading(false);
+    }
+  };
+
+  const handleOpenCompare = async (scenarioId: string, clickedDefense: DefenseId, repeatIndex = 1) => {
+    if (!selectedRun) return;
+    const other =
+      selectedRun.defenses.find((d) => d !== clickedDefense) ?? clickedDefense;
+    const left: DefenseId = selectedRun.defenses.includes('dual-context') && selectedRun.defenses.includes('dual-context-v2')
+      ? 'dual-context'
+      : clickedDefense;
+    const right: DefenseId = selectedRun.defenses.includes('dual-context') && selectedRun.defenses.includes('dual-context-v2')
+      ? 'dual-context-v2'
+      : other;
+    setCompareLoading(true);
+    try {
+      const res = await api.compare(selectedRun.id, scenarioId, left, right, repeatIndex);
+      setCompareData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to compare traces');
+    } finally {
+      setCompareLoading(false);
+    }
+  };
+
+  const handleChangeComparePair = async (left: DefenseId, right: DefenseId, repeat: number) => {
+    if (!selectedRun || !compareData) return;
+    setCompareLoading(true);
+    try {
+      const res = await api.compare(selectedRun.id, compareData.scenarioId, left, right, repeat);
+      setCompareData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to compare traces');
+    } finally {
+      setCompareLoading(false);
     }
   };
 
@@ -183,11 +221,13 @@ export default function App() {
                 strategyFilter={strategyFilter}
                 onlyFailures={onlyFailures}
                 strategies={health?.strategies ?? []}
+                canCompare={(selectedRun.defenses?.length ?? 0) >= 2}
                 onDefenseChange={setDefenseFilter}
                 onKindChange={setKindFilter}
                 onStrategyChange={setStrategyFilter}
                 onOnlyFailuresChange={setOnlyFailures}
                 onSelectTrace={handleOpenTrace}
+                onCompare={handleOpenCompare}
               />
             </div>
           </>
@@ -214,6 +254,16 @@ export default function App() {
         onClose={() => {
           setActiveTrace(null);
           setTraceLoading(false);
+        }}
+      />
+
+      <SideBySideTrace
+        data={compareData}
+        loading={compareLoading}
+        onChangePair={handleChangeComparePair}
+        onClose={() => {
+          setCompareData(null);
+          setCompareLoading(false);
         }}
       />
     </div>

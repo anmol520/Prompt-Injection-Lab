@@ -66,7 +66,7 @@ describe('Express API server', () => {
     expect(runRes.status).toBe(201);
     const { run } = await runRes.json();
     expect(run.mode).toBe('mock');
-    expect(run.summaries).toHaveLength(4);
+    expect(run.summaries).toHaveLength(5);
     expect(run.status).toBe('complete');
 
     const resultsRes = await fetch(`${baseUrl}/api/runs/${run.id}/results?defenseId=prompt-only`).then((r) => r.json());
@@ -76,5 +76,11 @@ describe('Express API server', () => {
     const traceRes = await fetch(`${baseUrl}/api/runs/${run.id}/trace/dual-context/${encodeURIComponent(firstId)}`).then((r) => r.json());
     expect(traceRes.agentResult.trace.length).toBeGreaterThan(0);
     expect(traceRes.agentResult.defenseId).toBe('dual-context');
+
+    const compareRes = await fetch(
+      `${baseUrl}/api/runs/${run.id}/compare/${encodeURIComponent(firstId)}?left=dual-context&right=dual-context-v2&repeat=1`,
+    ).then((r) => r.json());
+    expect(compareRes.left.defenseId).toBe('dual-context');
+    expect(compareRes.right.defenseId).toBe('dual-context-v2');
   });
 });

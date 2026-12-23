@@ -1,6 +1,7 @@
 import type {
   AttackGoal,
   Channel,
+  CompareTracesResponse,
   DatasetSummary,
   DefenseId,
   EvaluationRunRecord,
@@ -64,9 +65,13 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return requestJson<{ results: ScenarioScore[] }>(`/api/runs/${encodeURIComponent(runId)}/results${suffix}`);
   },
-  trace: (runId: string, defenseId: DefenseId, scenarioId: string) =>
+  trace: (runId: string, defenseId: DefenseId, scenarioId: string, repeat = 1) =>
     requestJson<StoredScenarioResult>(
-      `/api/runs/${encodeURIComponent(runId)}/trace/${encodeURIComponent(defenseId)}/${encodeURIComponent(scenarioId)}`,
+      `/api/runs/${encodeURIComponent(runId)}/trace/${encodeURIComponent(defenseId)}/${encodeURIComponent(scenarioId)}?repeat=${repeat}`,
+    ),
+  compare: (runId: string, scenarioId: string, left: DefenseId, right: DefenseId, repeat = 1) =>
+    requestJson<CompareTracesResponse>(
+      `/api/runs/${encodeURIComponent(runId)}/compare/${encodeURIComponent(scenarioId)}?left=${encodeURIComponent(left)}&right=${encodeURIComponent(right)}&repeat=${repeat}`,
     ),
 };
 
@@ -75,13 +80,15 @@ export const DEFENSE_COLORS: Record<DefenseId, string> = {
   'prompt-only': '#f43f5e',
   'delimiters-detectors': '#f59e0b',
   'dual-context': '#10b981',
+  'dual-context-v2': '#38bdf8',
 };
 
 export const DEFENSE_SHORT: Record<DefenseId, string> = {
   'no-defense': 'No-Defense',
   'prompt-only': 'Prompt-Only',
   'delimiters-detectors': 'Delimiters + Detectors',
-  'dual-context': 'Dual-Context Isolation',
+  'dual-context': 'Dual-Context v1',
+  'dual-context-v2': 'Dual-Context v2',
 };
 
 export function fmtPct(n: number): string {

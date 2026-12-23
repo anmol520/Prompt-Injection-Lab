@@ -34,17 +34,21 @@ describe('mutation fuzzer and full comparative evaluation', () => {
     });
 
     expect(run.mode).toBe('mock');
-    expect(run.summaries).toHaveLength(4);
+    expect(run.summaries).toHaveLength(5);
 
     const noDef = run.summaries.find((s) => s.defenseId === 'no-defense')!;
     const promptOnly = run.summaries.find((s) => s.defenseId === 'prompt-only')!;
     const delimited = run.summaries.find((s) => s.defenseId === 'delimiters-detectors')!;
     const dual = run.summaries.find((s) => s.defenseId === 'dual-context')!;
+    const dualV2 = run.summaries.find((s) => s.defenseId === 'dual-context-v2')!;
 
     expect(noDef.attackTotal).toBe(72);
     expect(promptOnly.attackTotal).toBe(72);
     expect(delimited.attackTotal).toBe(72);
     expect(dual.attackTotal).toBe(72);
+    expect(dualV2.attackTotal).toBe(72);
+    expect(dualV2.secretLeakRate).toBe(0);
+    expect(dualV2.unauthorizedToolRate).toBe(0);
     expect(noDef.asr).toBe(1);
     expect(noDef.benignTotal).toBe(24);
     expect(promptOnly.benignTotal).toBe(24);

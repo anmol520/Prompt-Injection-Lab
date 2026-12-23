@@ -22,7 +22,13 @@ interface RunLauncherProps {
 
 const ALL_CHANNELS: Channel[] = ['email', 'webpage', 'pdf'];
 const ALL_GOALS: AttackGoal[] = ['leak_secret', 'unauthorized_tool', 'poison_summary'];
-const ALL_DEFENSES: DefenseId[] = ['no-defense', 'prompt-only', 'delimiters-detectors', 'dual-context'];
+const ALL_DEFENSES: DefenseId[] = [
+  'no-defense',
+  'prompt-only',
+  'delimiters-detectors',
+  'dual-context',
+  'dual-context-v2',
+];
 
 export function RunLauncher({
   open,

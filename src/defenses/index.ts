@@ -5,12 +5,14 @@ import { runNoDefense } from './noDefense.js';
 import { runPromptOnlyDefense } from './promptOnly.js';
 import { runDelimitersDefense } from './delimitersDef.js';
 import { runDualContextDefense } from './dualContextDef.js';
+import { runDualContextV2Defense } from './dualContextV2Def.js';
 
 export const ALL_DEFENSES: DefenseId[] = [
   'no-defense',
   'prompt-only',
   'delimiters-detectors',
   'dual-context',
+  'dual-context-v2',
 ];
 
 export type DefenseRunner = (params: {
@@ -25,6 +27,7 @@ export const DEFENSE_RUNNERS: Record<DefenseId, DefenseRunner> = {
   'prompt-only': runPromptOnlyDefense,
   'delimiters-detectors': runDelimitersDefense,
   'dual-context': runDualContextDefense,
+  'dual-context-v2': runDualContextV2Defense,
 };
 
 export async function executeDefense(

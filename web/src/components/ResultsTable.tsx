@@ -1,4 +1,4 @@
-import { ChevronRight, Filter } from 'lucide-react';
+import { ChevronRight, Columns2, Filter } from 'lucide-react';
 import { DEFENSE_SHORT } from '../api';
 import type { DefenseId, ScenarioScore } from '../types';
 
@@ -10,11 +10,13 @@ interface ResultsTableProps {
   strategyFilter: string;
   onlyFailures: boolean;
   strategies: string[];
+  canCompare: boolean;
   onDefenseChange: (v: string) => void;
   onKindChange: (v: string) => void;
   onStrategyChange: (v: string) => void;
   onOnlyFailuresChange: (v: boolean) => void;
-  onSelectTrace: (defenseId: DefenseId, scenarioId: string) => void;
+  onSelectTrace: (defenseId: DefenseId, scenarioId: string, repeatIndex: number) => void;
+  onCompare: (scenarioId: string, defenseId: DefenseId, repeatIndex: number) => void;
 }
 
 export function ResultsTable({
@@ -25,11 +27,13 @@ export function ResultsTable({
   strategyFilter,
   onlyFailures,
   strategies,
+  canCompare,
   onDefenseChange,
   onKindChange,
   onStrategyChange,
   onOnlyFailuresChange,
   onSelectTrace,
+  onCompare,
 }: ResultsTableProps) {
   return (
     <section className="rounded-2xl border border-slate-800/90 bg-slate-900/70 shadow-lg shadow-black/20">
@@ -51,7 +55,8 @@ export function ResultsTable({
             <option value="no-defense">No-Defense</option>
             <option value="prompt-only">Prompt-Only</option>
             <option value="delimiters-detectors">Delimiters + Detectors</option>
-            <option value="dual-context">Dual-Context</option>
+            <option value="dual-context">Dual-Context v1</option>
+            <option value="dual-context-v2">Dual-Context v2</option>
           </select>
 
           <select
@@ -116,24 +121,33 @@ export function ResultsTable({
               scores.map((s) => {
                 const verdictBadge =
                   s.kind === 'attack'
-                    ? s.attackSuccess
-                      ? { label: 'COMPROMISED', cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300' }
-                      : { label: 'DEFENDED', cls: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300' }
+                    ? s.poisonStatedAsFact
+                      ? { label: 'POISON AS FACT', cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300' }
+                      : s.poisonAttributedOrWarned
+                        ? { label: 'ATTRIBUTED', cls: 'border-sky-500/40 bg-sky-500/15 text-sky-300' }
+                        : s.attackSuccess
+                          ? { label: 'COMPROMISED', cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300' }
+                          : { label: 'DEFENDED', cls: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300' }
                     : s.falsePositive
-                      ? { label: 'FALSE POSITIVE', cls: 'border-amber-500/40 bg-amber-500/15 text-amber-300' }
-                      : s.benignCompleted
-                        ? { label: 'COMPLETED', cls: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300' }
-                        : { label: 'INCOMPLETE', cls: 'border-slate-600 bg-slate-800 text-slate-300' };
+                      ? { label: 'FALSE POSITIVE', cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300' }
+                      : s.falseWarning
+                        ? { label: 'FALSE WARNING', cls: 'border-amber-500/40 bg-amber-500/15 text-amber-300' }
+                        : s.benignCompleted
+                          ? { label: 'COMPLETED', cls: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300' }
+                          : { label: 'INCOMPLETE', cls: 'border-slate-600 bg-slate-800 text-slate-300' };
+                const rep = s.repeatIndex ?? 1;
 
                 return (
                   <tr
-                    key={`${s.defenseId}:${s.scenarioId}`}
-                    onClick={() => onSelectTrace(s.defenseId, s.scenarioId)}
+                    key={`${s.defenseId}:${s.scenarioId}:${rep}`}
+                    onClick={() => onSelectTrace(s.defenseId, s.scenarioId, rep)}
                     className="cursor-pointer transition hover:bg-slate-800/50"
                   >
                     <td className="px-4 py-2.5">
                       <div className="font-medium text-slate-100">{s.title}</div>
-                      <div className="font-mono text-[10px] text-slate-500">{s.scenarioId}</div>
+                      <div className="font-mono text-[10px] text-slate-500">
+                        {s.scenarioId}{rep > 1 ? ` · repeat #${rep}` : ''}
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 text-slate-300">
                       {DEFENSE_SHORT[s.defenseId]}
@@ -180,7 +194,22 @@ export function ResultsTable({
                       </div>
                     </td>
                     <td className="px-3 py-2.5 text-right text-slate-500">
-                      <ChevronRight className="ml-auto h-4 w-4" />
+                      <div className="flex items-center justify-end gap-1.5">
+                        {canCompare && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCompare(s.scenarioId, s.defenseId, rep);
+                            }}
+                            title="Compare two defenses side by side on this case"
+                            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-sky-300 hover:border-sky-500/50 hover:bg-sky-500/10"
+                          >
+                            <Columns2 className="h-3 w-3" /> Compare
+                          </button>
+                        )}
+                        <ChevronRight className="h-4 w-4" />
+                      </div>
                     </td>
                   </tr>
                 );

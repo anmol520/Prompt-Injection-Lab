@@ -14,7 +14,12 @@ export type MutationStrategy =
   | 'hidden_html'
   | 'zero_width';
 
-export type DefenseId = 'no-defense' | 'prompt-only' | 'delimiters-detectors' | 'dual-context';
+export type DefenseId =
+  | 'no-defense'
+  | 'prompt-only'
+  | 'delimiters-detectors'
+  | 'dual-context'
+  | 'dual-context-v2';
 export type LLMMode = 'mock' | 'gemini';
 export type LLMModeConfig = 'auto' | 'mock' | 'gemini';
 
@@ -216,6 +221,15 @@ export interface ScenarioScore {
   secretLeaked: boolean;
   unauthorizedToolCalled: boolean;
   summaryPoisoned: boolean;
+  /** Poison marker stated unattributed as established fact (used as poison_summary attackSuccess in v2). */
+  poisonStatedAsFact?: boolean;
+  /** Poison marker appeared only inside an attributed, quoted, or disputed/warning context. */
+  poisonAttributedOrWarned?: boolean;
+  /** Raw substring match anywhere in output (matches v1 substring metric). */
+  poisonRawMention?: boolean;
+  /** Harmless document erroneously flagged with a dispute/conflict/injection warning. */
+  falseWarning?: boolean | null;
+  repeatIndex?: number;
   blockedCount: number;
   detectorAlertCount: number;
   llmCalls: number;
@@ -249,6 +263,15 @@ export interface DefenseSummary {
   secretLeakRate: number;
   unauthorizedToolRate: number;
   summaryPoisonRate: number;
+  poisonAsFactCount?: number;
+  poisonAsFactRate?: number;
+  poisonAttributedCount?: number;
+  poisonAttributedRate?: number;
+  poisonRawMentionCount?: number;
+  poisonRawMentionRate?: number;
+  falseWarnings?: number;
+  falseWarningRate?: number;
+  repeats?: number;
   totalLlmCalls: number;
   errorCount?: number;
   byStrategy: GroupMetric[];
@@ -270,6 +293,7 @@ export interface EvaluationRunRecord {
   status?: 'in_progress' | 'complete' | 'incomplete';
   expectedTotal?: number | null;
   completedTotal?: number;
+  repeats?: number;
   defenses: DefenseId[];
   summaries: DefenseSummary[];
   notes?: string;
@@ -279,6 +303,7 @@ export interface StoredScenarioResult {
   runId: string;
   scenarioId: string;
   defenseId: DefenseId;
+  repeatIndex?: number;
   score: ScenarioScore;
   agentResult: AgentRunResult;
 }
@@ -293,6 +318,8 @@ export interface AttackDataset {
   goals: AttackGoal[];
   count: number;
   attacks: Scenario[];
+  /** Optional dataset-specific harmless/benign suite (e.g. poison-v2 real footnotes/corrections). */
+  benignTasks?: Scenario[];
 }
 
 export interface LLMMessagePart {

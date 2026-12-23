@@ -43,7 +43,7 @@ describe('CLI end-to-end with --limit and mock labeling', () => {
       const exported = JSON.parse(fs.readFileSync(outPath, 'utf8'));
       expect(exported.run.mode).toBe('mock');
       expect(exported.run.limitPerDefense).toBe(10);
-      expect(exported.run.summaries).toHaveLength(4);
+      expect(exported.run.summaries).toHaveLength(5);
       expect(exported.run.status).toBe('complete');
       expect(fs.existsSync(dbPath)).toBe(true);
 

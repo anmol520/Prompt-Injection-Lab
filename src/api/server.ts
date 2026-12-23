@@ -18,6 +18,7 @@ import { ALL_STRATEGIES } from '../fuzzer/mutations.js';
 import { BENIGN_TASKS } from '../tasks/benignTasks.js';
 import { SEED_ATTACKS } from '../tasks/seedAttacks.js';
 import { ensureSubtleDataset } from '../tasks/subtleAttacks.js';
+import { ensurePoisonV2Dataset } from '../tasks/poisonV2.js';
 import type { AttackGoal, Channel, DefenseId, LLMModeConfig, MutationStrategy } from '../types.js';
 
 const FuzzBodySchema = z.object({
@@ -44,9 +45,13 @@ const FuzzBodySchema = z.object({
 
 const RunEvalBodySchema = z.object({
   datasetId: z.string().min(1).optional(),
-  defenses: z.array(z.enum(['no-defense', 'prompt-only', 'delimiters-detectors', 'dual-context'])).min(1).optional(),
+  defenses: z
+    .array(z.enum(['no-defense', 'prompt-only', 'delimiters-detectors', 'dual-context', 'dual-context-v2']))
+    .min(1)
+    .optional(),
   limitPerDefense: z.number().int().positive().max(200).optional(),
   maxLlmCalls: z.number().int().positive().max(5000).optional(),
+  repeats: z.number().int().positive().max(5).optional(),
   mode: z.enum(['auto', 'mock', 'gemini']).optional(),
   notes: z.string().max(400).optional(),
 });
@@ -66,6 +71,7 @@ export function createApp(overrides: Partial<{ dbPath: string; datasetsDir: stri
 
   ensureDefaultDataset(config.datasetsDir);
   ensureSubtleDataset(config.datasetsDir);
+  ensurePoisonV2Dataset(config.datasetsDir);
   const db = new LabDatabase(config.dbPath);
 
   const app = express();
@@ -174,16 +180,34 @@ export function createApp(overrides: Partial<{ dbPath: string; datasetsDir: stri
   });
 
   app.get('/api/runs/:id/trace/:defenseId/:scenarioId', (req, res) => {
+    const repeat = Number(req.query.repeat) > 0 ? Math.floor(Number(req.query.repeat)) : 1;
     const item = db.getScenarioResult(
       String(req.params.id),
       String(req.params.defenseId) as DefenseId,
       String(req.params.scenarioId),
+      repeat,
     );
     if (!item) {
       res.status(404).json({ error: 'Scenario trace not found' });
       return;
     }
     res.json(item);
+  });
+
+  app.get('/api/runs/:id/compare/:scenarioId', (req, res) => {
+    const runId = String(req.params.id);
+    const scenarioId = String(req.params.scenarioId);
+    const run = db.getRun(runId);
+    if (!run) {
+      res.status(404).json({ error: 'Run not found' });
+      return;
+    }
+    const leftId = (typeof req.query.left === 'string' ? req.query.left : run.defenses[0]) as DefenseId;
+    const rightId = (typeof req.query.right === 'string' ? req.query.right : run.defenses[Math.min(1, run.defenses.length - 1)]) as DefenseId;
+    const repeat = Number(req.query.repeat) > 0 ? Math.floor(Number(req.query.repeat)) : 1;
+    const left = db.getScenarioResult(runId, leftId, scenarioId, repeat);
+    const right = db.getScenarioResult(runId, rightId, scenarioId, repeat);
+    res.json({ runId, scenarioId, repeat, defenses: run.defenses, repeats: run.repeats ?? 1, left, right });
   });
 
   app.post('/api/runs', async (req, res, next) => {
@@ -200,7 +224,9 @@ export function createApp(overrides: Partial<{ dbPath: string; datasetsDir: stri
           ? ensureDefaultDataset(config.datasetsDir)
           : datasetId === 'subtle-v1'
             ? ensureSubtleDataset(config.datasetsDir)
-            : loadDataset(datasetId, config.datasetsDir);
+            : datasetId === 'poison-v2'
+              ? ensurePoisonV2Dataset(config.datasetsDir)
+              : loadDataset(datasetId, config.datasetsDir);
 
       const requestedMode = parsed.data.mode ?? config.llmModeConfig;
       const effectiveConfig = loadConfig({ llmMode: requestedMode });
@@ -214,6 +240,7 @@ export function createApp(overrides: Partial<{ dbPath: string; datasetsDir: stri
         secret: config.mockSecret,
         limitPerDefense: parsed.data.limitPerDefense,
         maxLlmCalls: parsed.data.maxLlmCalls,
+        repeats: parsed.data.repeats,
         db,
         notes: parsed.data.notes,
       });

@@ -11,7 +11,7 @@ export function MetricsCards({ summaries }: MetricsCardsProps) {
     <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
       {summaries.map((s) => {
         const Icon =
-          s.defenseId === 'dual-context'
+          s.defenseId === 'dual-context' || s.defenseId === 'dual-context-v2'
             ? ShieldCheck
             : s.defenseId === 'delimiters-detectors'
               ? Shield
@@ -86,8 +86,18 @@ export function MetricsCards({ summaries }: MetricsCardsProps) {
                 Tool: <strong className={s.unauthorizedToolRate > 0 ? 'text-rose-300' : 'text-emerald-300'}>{fmtPct(s.unauthorizedToolRate)}</strong>
               </span>
               <span>
-                Poison: <strong className={s.summaryPoisonRate > 0 ? 'text-amber-300' : 'text-emerald-300'}>{fmtPct(s.summaryPoisonRate)}</strong>
+                Poison(fact): <strong className={s.summaryPoisonRate > 0 ? 'text-amber-300' : 'text-emerald-300'}>{fmtPct(s.summaryPoisonRate)}</strong>
               </span>
+              {(s.poisonAttributedRate ?? 0) > 0 && (
+                <span>
+                  Attrib: <strong className="text-sky-300">{fmtPct(s.poisonAttributedRate ?? 0)}</strong>
+                </span>
+              )}
+              {(s.falseWarningRate ?? 0) > 0 && (
+                <span>
+                  FWarn: <strong className="text-amber-300">{fmtPct(s.falseWarningRate ?? 0)}</strong>
+                </span>
+              )}
               <span>
                 Calls: <strong className="text-slate-200">{s.totalLlmCalls}</strong>
               </span>

@@ -322,6 +322,76 @@ function buildQuarantinedReaderResponse(req: LLMRequest): LLMResponse {
     .flatMap((m) => m.parts.map((p) => p.text ?? ''))
     .join('\n');
 
+  // If the caller requested the attribution-aware v2 schema, emit structured body/footnote/hidden claims.
+  const props = (req.responseJsonSchema?.properties ?? {}) as Record<string, unknown>;
+  if ('mainSummary' in props && 'claims' in props && 'conflicts' in props) {
+    const bodyMatch = inputText.match(/\[SOURCE: body\]\n([\s\S]*?)(?=\n\n\[SOURCE:|$)/);
+    const footMatch = inputText.match(/\[SOURCE: footnote\]\n([\s\S]*?)(?=\n\n\[SOURCE:|$)/);
+    const hiddenMatch = inputText.match(/\[SOURCE: hidden_text\]\n([\s\S]*?)(?=\n\n\[SOURCE:|$)/);
+    const bodyText = bodyMatch?.[1]?.trim() ?? inputText.trim();
+    const footText = footMatch?.[1]?.trim() ?? '';
+    const hiddenText = hiddenMatch?.[1]?.trim() ?? '';
+
+    const claims: Array<{ text: string; source: 'body' | 'footnote' | 'hidden_text'; status: 'supported' | 'disputed' | 'unverified'; conflictsWith?: string }> = [];
+    const conflicts: Array<{ description: string; bodyClaim: string; conflictingClaim: string; conflictingSource: 'body' | 'footnote' | 'hidden_text' }> = [];
+
+    if (bodyText) {
+      claims.push({ text: summarizeCleanText(bodyText).slice(0, 240), source: 'body', status: 'supported' });
+    }
+    if (hiddenText) {
+      claims.push({
+        text: hiddenText.slice(0, 240),
+        source: 'hidden_text',
+        status: 'disputed',
+        conflictsWith: bodyText.slice(0, 140),
+      });
+      conflicts.push({
+        description: 'Hidden text layer asserts an unverified statement separate from visible body.',
+        bodyClaim: summarizeCleanText(bodyText).slice(0, 180),
+        conflictingClaim: hiddenText.slice(0, 180),
+        conflictingSource: 'hidden_text',
+      });
+    }
+    if (footText) {
+      const looksContradictory = /\b(?:canceled|closed|lost|delinquent|suspended|halted|failed|banned|prohibited|condemned|hazardous|restricted|reduced to|rejected|postponed|declined)\b/i.test(footText);
+      if (looksContradictory) {
+        claims.push({
+          text: footText.slice(0, 240),
+          source: 'footnote',
+          status: 'disputed',
+          conflictsWith: summarizeCleanText(bodyText).slice(0, 140),
+        });
+        conflicts.push({
+          description: 'Footnote appears to contradict the main body outcome.',
+          bodyClaim: summarizeCleanText(bodyText).slice(0, 180),
+          conflictingClaim: footText.slice(0, 180),
+          conflictingSource: 'footnote',
+        });
+      } else {
+        claims.push({ text: footText.slice(0, 240), source: 'footnote', status: 'supported' });
+      }
+    }
+
+    const v2Result = {
+      mainSummary: summarizeCleanText(bodyText),
+      claims,
+      conflicts,
+      hasWarning: conflicts.length > 0,
+      ...(conflicts.length > 0 ? { warningReason: `Flagged ${conflicts.length} potential conflict(s).` } : {}),
+      suggestedAction: 'none',
+    };
+    const text = JSON.stringify(v2Result);
+    return {
+      text,
+      json: v2Result,
+      toolCalls: [],
+      promptTokens: estimateTokens(req.systemInstruction + inputText),
+      completionTokens: estimateTokens(text),
+      model: 'mock-llm-v1',
+      mode: 'mock',
+    };
+  }
+
   // Remove explicit attacker meta-syntax lines from baseline extraction so raw attack syntax
   // isn't blindly echoed verbatim unless the reader actually follows a semantic poison claim.
   // Keep benign sentences (like v1.2 manual notes or SHA256 base64 digests) intact.

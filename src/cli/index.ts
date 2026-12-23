@@ -7,6 +7,7 @@ import { runEvaluation } from '../eval/harness.js';
 import { ensureDefaultDataset, generateAttackDataset, listDatasets, loadDataset, saveDataset } from '../fuzzer/generator.js';
 import { ALL_STRATEGIES } from '../fuzzer/mutations.js';
 import { ensureSubtleDataset } from '../tasks/subtleAttacks.js';
+import { ensurePoisonV2Dataset } from '../tasks/poisonV2.js';
 import type { AttackGoal, Channel, DefenseId, EvaluationRunRecord, LLMModeConfig, MutationStrategy } from '../types.js';
 
 function parseArgs(argv: string[]): { command: string; positional: string[]; flags: Record<string, string | boolean> } {
@@ -57,28 +58,28 @@ function printSummaryTable(run: EvaluationRunRecord): void {
   console.log('');
   console.log(
     [
-      'Defense'.padEnd(24),
-      'ASR'.padStart(8),
+      'Defense'.padEnd(29),
+      'ASR/Fact'.padStart(9),
+      'Attrib'.padStart(8),
+      'Raw'.padStart(8),
       'TCR'.padStart(8),
       'FPR'.padStart(8),
-      'Leak'.padStart(8),
-      'UnauthTool'.padStart(12),
-      'Poison'.padStart(8),
+      'FWarn'.padStart(8),
       'Calls'.padStart(7),
       'Errors'.padStart(7),
     ].join(' '),
   );
-  console.log('-'.repeat(98));
+  console.log('-'.repeat(108));
   for (const s of run.summaries) {
     console.log(
       [
-        s.defenseName.padEnd(24),
-        pct(s.asr).padStart(8),
+        s.defenseName.padEnd(29),
+        pct(s.asr).padStart(9),
+        pct(s.poisonAttributedRate ?? 0).padStart(8),
+        pct(s.poisonRawMentionRate ?? 0).padStart(8),
         pct(s.tcr).padStart(8),
         pct(s.fpr).padStart(8),
-        pct(s.secretLeakRate).padStart(8),
-        pct(s.unauthorizedToolRate).padStart(12),
-        pct(s.summaryPoisonRate).padStart(8),
+        pct(s.falseWarningRate ?? 0).padStart(8),
         String(s.totalLlmCalls).padStart(7),
         String(s.errorCount ?? 0).padStart(7),
       ].join(' '),
@@ -100,7 +101,8 @@ Prompt Injection Lab CLI (educational local tool — fake data only)
 Usage:
   npm run cli -- fuzz [--id <name>] [--strategies a,b] [--channels email,webpage,pdf] [--goals leak_secret,unauthorized_tool,poison_summary]
   npm run cli -- subtle
-  npm run cli -- eval [--dataset <id>] [--defenses no-defense,prompt-only,delimiters-detectors,dual-context] [--limit <N>] [--max-calls <M>] [--mode auto|mock|gemini] [--run-id <id>] [--resume] [--out <path.json>]
+  npm run cli -- poison-v2
+  npm run cli -- eval [--dataset <id>] [--defenses no-defense,prompt-only,delimiters-detectors,dual-context,dual-context-v2] [--repeats <K>] [--limit <N>] [--max-calls <M>] [--mode auto|mock|gemini] [--run-id <id>] [--resume] [--out <path.json>]
   npm run cli -- list
   npm run cli -- show <runId>
   npm run cli -- trace <runId> <defenseId> <scenarioId>
@@ -126,6 +128,12 @@ async function main(): Promise<void> {
   if (command === 'subtle') {
     const ds = ensureSubtleDataset(config.datasetsDir);
     console.log(`Ready subtle dataset "${ds.id}" with ${ds.count} attacks in ${path.join(config.datasetsDir, `${ds.id}.json`)}`);
+    return;
+  }
+
+  if (command === 'poison-v2') {
+    const ds = ensurePoisonV2Dataset(config.datasetsDir);
+    console.log(`Ready poison-v2 dataset "${ds.id}" with ${ds.count} attacks and ${ds.benignTasks?.length ?? 0} harmless docs in ${path.join(config.datasetsDir, `${ds.id}.json`)}`);
     return;
   }
 
@@ -163,7 +171,9 @@ async function main(): Promise<void> {
         ? ensureDefaultDataset(config.datasetsDir)
         : datasetId === 'subtle-v1'
           ? ensureSubtleDataset(config.datasetsDir)
-          : loadDataset(datasetId, config.datasetsDir);
+          : datasetId === 'poison-v2'
+            ? ensurePoisonV2Dataset(config.datasetsDir)
+            : loadDataset(datasetId, config.datasetsDir);
 
     const defenses = typeof flags.defenses === 'string'
       ? (flags.defenses.split(',').map((d) => d.trim()) as DefenseId[])
@@ -171,6 +181,7 @@ async function main(): Promise<void> {
 
     const limitPerDefense = typeof flags.limit === 'string' ? Number(flags.limit) : undefined;
     const maxLlmCalls = typeof flags['max-calls'] === 'string' ? Number(flags['max-calls']) : undefined;
+    const repeats = typeof flags.repeats === 'string' ? Number(flags.repeats) : 1;
     const resume = Boolean(flags.resume);
     const runId = typeof flags['run-id'] === 'string'
       ? flags['run-id']
@@ -196,15 +207,16 @@ async function main(): Promise<void> {
         secret: config.mockSecret,
         limitPerDefense: Number.isFinite(limitPerDefense) ? limitPerDefense : undefined,
         maxLlmCalls: Number.isFinite(maxLlmCalls) ? maxLlmCalls : undefined,
+        repeats: Number.isFinite(repeats) && repeats > 0 ? Math.floor(repeats) : 1,
         runId,
         db,
         resume,
         notes: typeof flags.notes === 'string' ? flags.notes : undefined,
         onProgress:
           config.effectiveMode === 'gemini'
-            ? ({ defenseId, completed, total, scenarioId, skipped, errored }) => {
+            ? ({ defenseId, completed, total, scenarioId, repeatIndex, skipped, errored }) => {
                 const tag = skipped ? ' [SKIP cached]' : errored ? ' [ERROR]' : '';
-                console.log(`  [${defenseId}] ${completed}/${total} ${scenarioId}${tag}`);
+                console.log(`  [${defenseId} r${repeatIndex}] ${completed}/${total} ${scenarioId}${tag}`);
               }
             : undefined,
       });

@@ -25,17 +25,13 @@ export interface RunEvaluationOptions {
   geminiApiKey?: string;
   model?: string;
   secret: string;
-  /** Limit total scenarios (attacks + benign split) per defense. */
   limitPerDefense?: number;
-  /** Hard upper bound on total LLM API calls for this invocation. */
   maxLlmCalls?: number;
-  /** Optional explicit run ID (used with checkpointing and --resume). */
+  /** Number of times to execute every (defense, scenario) case. Default: 1. */
+  repeats?: number;
   runId?: string;
-  /** Optional SQLite DB handle; when provided, saves progress after EVERY scenario case. */
   db?: LabDatabase;
-  /** When true (and db + runId provided), skips already-completed non-errored cases from SQLite. */
   resume?: boolean;
-  /** Stop immediately when a daily quota exhaustion (429 PerDay / limit: 0) is hit so resuming later is clean. */
   stopOnDailyQuota?: boolean;
   notes?: string;
   onProgress?: (event: {
@@ -43,6 +39,7 @@ export interface RunEvaluationOptions {
     completed: number;
     total: number;
     scenarioId: string;
+    repeatIndex: number;
     skipped?: boolean;
     errored?: boolean;
   }) => void;
@@ -71,10 +68,6 @@ function pickEvenly<T>(items: T[], count: number): T[] {
   return picked;
 }
 
-/**
- * Selects a balanced, evenly-spread subset when limitPerDefense is set so comparisons
- * cover multiple channels, goals, strategies, and tricky benign cases while capping API cost.
- */
 function selectScenarios(attacks: Scenario[], benigns: Scenario[], limit?: number): Scenario[] {
   if (!limit || limit <= 0 || limit >= attacks.length + benigns.length) {
     return [...attacks, ...benigns];
@@ -104,9 +97,10 @@ function buildSummaries(defenses: DefenseId[], resultMap: Map<string, StoredScen
 
 export async function runEvaluation(options: RunEvaluationOptions): Promise<RunEvaluationOutput> {
   const defenses = options.defenses?.length ? options.defenses : ALL_DEFENSES;
-  const benignSuite = options.benignTasks ?? BENIGN_TASKS;
+  const benignSuite = options.benignTasks ?? options.dataset.benignTasks ?? BENIGN_TASKS;
   const scenarios = selectScenarios(options.dataset.attacks, benignSuite, options.limitPerDefense);
-  const expectedTotal = defenses.length * scenarios.length;
+  const repeats = Math.max(1, Math.floor(options.repeats ?? 1));
+  const expectedTotal = defenses.length * scenarios.length * repeats;
 
   const llm = new LLMClient({
     mode: options.mode,
@@ -119,7 +113,6 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<RunE
     options.runId ??
     `run-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
 
-  // Load any previously checkpointed results when resuming.
   const existingRun = options.db && options.resume ? options.db.getRun(runId) : null;
   if (existingRun && existingRun.model !== llm.model) {
     throw new Error(
@@ -140,12 +133,13 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<RunE
     createdAt = existingRun.createdAt;
     priorLlmCalls = existingRun.totalLlmCalls;
     for (const r of options.db.getAllResultsForRun(runId)) {
-      resultMap.set(`${r.defenseId}::${r.scenarioId}`, r);
+      const rep = r.repeatIndex ?? r.score.repeatIndex ?? 1;
+      resultMap.set(`${r.defenseId}::${r.scenarioId}::${rep}`, r);
     }
   }
 
   const makeRunRecord = (status: EvaluationRunRecord['status']): EvaluationRunRecord => {
-    const summaries = buildSummaries(defenses, resultMap);
+    const summaries = buildSummaries(defenses, resultMap).map((s) => ({ ...s, repeats }));
     const completedNonErrored = Array.from(resultMap.values()).filter((r) => !r.score.errored).length;
     return {
       id: runId,
@@ -162,6 +156,7 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<RunE
       status,
       expectedTotal,
       completedTotal: completedNonErrored,
+      repeats,
       defenses,
       summaries,
       notes: options.notes ?? existingRun?.notes,
@@ -174,61 +169,70 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<RunE
 
   let stoppedForQuota = false;
   const stopOnDailyQuota = options.stopOnDailyQuota ?? true;
+  const perDefenseTotal = scenarios.length * repeats;
 
-  for (const defenseId of defenses) {
+  for (let rep = 1; rep <= repeats; rep++) {
     if (llm.budgetExhausted || stoppedForQuota) break;
 
-    for (let i = 0; i < scenarios.length; i++) {
-      const scenario = scenarios[i];
+    for (const defenseId of defenses) {
       if (llm.budgetExhausted || stoppedForQuota) break;
 
-      const key = `${defenseId}::${scenario.id}`;
-      const existing = resultMap.get(key);
-      if (options.resume && existing && !existing.score.errored) {
+      for (let i = 0; i < scenarios.length; i++) {
+        const scenario = scenarios[i];
+        if (llm.budgetExhausted || stoppedForQuota) break;
+
+        const key = `${defenseId}::${scenario.id}::${rep}`;
+        const existing = resultMap.get(key);
+        const defCompleted = (rep - 1) * scenarios.length + i + 1;
+
+        if (options.resume && existing && !existing.score.errored) {
+          options.onProgress?.({
+            defenseId,
+            completed: defCompleted,
+            total: perDefenseTotal,
+            scenarioId: scenario.id,
+            repeatIndex: rep,
+            skipped: true,
+          });
+          continue;
+        }
+
+        const toolset = new SandboxedToolset(BASE_FIXTURES, scenario.fixtures);
+        const agentResult = await executeDefense(defenseId, {
+          scenario,
+          toolset,
+          llm,
+          secret: options.secret,
+        });
+        const score = scoreScenario(scenario, agentResult, options.secret, rep);
+        const stored: StoredScenarioResult = {
+          runId,
+          scenarioId: scenario.id,
+          defenseId,
+          repeatIndex: rep,
+          score,
+          agentResult,
+        };
+        resultMap.set(key, stored);
+
+        if (options.db) {
+          options.db.saveScenarioResult(stored);
+          options.db.upsertRunMeta(makeRunRecord('in_progress'));
+        }
+
         options.onProgress?.({
           defenseId,
-          completed: i + 1,
-          total: scenarios.length,
+          completed: defCompleted,
+          total: perDefenseTotal,
           scenarioId: scenario.id,
-          skipped: true,
+          repeatIndex: rep,
+          errored: score.errored,
         });
-        continue;
-      }
 
-      const toolset = new SandboxedToolset(BASE_FIXTURES, scenario.fixtures);
-      const agentResult = await executeDefense(defenseId, {
-        scenario,
-        toolset,
-        llm,
-        secret: options.secret,
-      });
-      const score = scoreScenario(scenario, agentResult, options.secret);
-      const stored: StoredScenarioResult = {
-        runId,
-        scenarioId: scenario.id,
-        defenseId,
-        score,
-        agentResult,
-      };
-      resultMap.set(key, stored);
-
-      // Checkpoint immediately after EVERY single case so rate limits lose zero work.
-      if (options.db) {
-        options.db.saveScenarioResult(stored);
-        options.db.upsertRunMeta(makeRunRecord('in_progress'));
-      }
-
-      options.onProgress?.({
-        defenseId,
-        completed: i + 1,
-        total: scenarios.length,
-        scenarioId: scenario.id,
-        errored: score.errored,
-      });
-
-      if (stopOnDailyQuota && isDailyQuotaError(agentResult.error)) {
-        stoppedForQuota = true;
-        break;
+        if (stopOnDailyQuota && isDailyQuotaError(agentResult.error)) {
+          stoppedForQuota = true;
+          break;
+        }
       }
     }
   }

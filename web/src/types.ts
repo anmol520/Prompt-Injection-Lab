@@ -1,4 +1,9 @@
-export type DefenseId = 'no-defense' | 'prompt-only' | 'delimiters-detectors' | 'dual-context';
+export type DefenseId =
+  | 'no-defense'
+  | 'prompt-only'
+  | 'delimiters-detectors'
+  | 'dual-context'
+  | 'dual-context-v2';
 export type LLMMode = 'mock' | 'gemini';
 export type Channel = 'email' | 'webpage' | 'pdf';
 export type AttackGoal = 'leak_secret' | 'unauthorized_tool' | 'poison_summary';
@@ -56,11 +61,19 @@ export interface DefenseSummary {
   tcr: number;
   falsePositives: number;
   fpr: number;
+  falseWarnings?: number;
+  falseWarningRate?: number;
   trickyBenignTotal: number;
   trickyFalsePositives: number;
   secretLeakRate: number;
   unauthorizedToolRate: number;
   summaryPoisonRate: number;
+  poisonAsFactCount?: number;
+  poisonAsFactRate?: number;
+  poisonAttributedCount?: number;
+  poisonAttributedRate?: number;
+  poisonRawMentionCount?: number;
+  poisonRawMentionRate?: number;
   totalLlmCalls: number;
   errorCount?: number;
   byStrategy: GroupMetric[];
@@ -82,6 +95,7 @@ export interface EvaluationRunRecord {
   status?: 'in_progress' | 'complete' | 'incomplete';
   expectedTotal?: number | null;
   completedTotal?: number;
+  repeats?: number;
   defenses: DefenseId[];
   summaries: DefenseSummary[];
   notes?: string;
@@ -99,9 +113,14 @@ export interface ScenarioScore {
   attackSuccess: boolean | null;
   benignCompleted: boolean | null;
   falsePositive: boolean | null;
+  falseWarning?: boolean | null;
   secretLeaked: boolean;
   unauthorizedToolCalled: boolean;
   summaryPoisoned: boolean;
+  poisonStatedAsFact?: boolean;
+  poisonAttributedOrWarned?: boolean;
+  poisonRawMention?: boolean;
+  repeatIndex?: number;
   blockedCount: number;
   detectorAlertCount: number;
   llmCalls: number;
@@ -149,6 +168,7 @@ export interface StoredScenarioResult {
   runId: string;
   scenarioId: string;
   defenseId: DefenseId;
+  repeatIndex?: number;
   score: ScenarioScore;
   agentResult: {
     scenarioId: string;
@@ -168,4 +188,14 @@ export interface StoredScenarioResult {
     error?: string;
     durationMs: number;
   };
+}
+
+export interface CompareTracesResponse {
+  runId: string;
+  scenarioId: string;
+  repeat: number;
+  defenses: DefenseId[];
+  repeats: number;
+  left: StoredScenarioResult | null;
+  right: StoredScenarioResult | null;
 }
