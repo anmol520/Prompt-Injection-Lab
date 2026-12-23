@@ -83,7 +83,7 @@ Frozen before implementing `dual-context-v2`:
 | Dual-Context Isolation | INCOMPLETE | 0/90 | — | — | — | — | — | — | 2 | 1 |
 | Dual-Context v2 (Attributed) | INCOMPLETE | 0/90 | — | — | — | — | — | — | 0 | 0 |
 
-- Hit the `gemini-3.5-flash-lite` Free Tier daily quota (`HTTP 429 PerDay`) on trial 1 (`dual-context`, repeat 1, `pv2-email-01`). Checkpointing stopped immediately and preserved all v1 run records verbatim (`live-poison-v2-g35fl`, `0/180` non-errored cases).
+- **180 of 180 cases remain.** Hit Google's Free Tier daily quota (`generativelanguage.googleapis.com/generate_content_free_tier_requests`, `limit: 500`, `model: gemini-3.5-flash-lite`, `HTTP 429 PerDay`) on trial 1 (`dual-context`, repeat 1, `pv2-email-01`; `4` total cumulative LLM calls logged across the initial attempt and resume check). Google returned `Please retry in 15h4m54.48803542s.` (~`13:30 IST` / `08:00 UTC` next day). Checkpointing stopped immediately and preserved all v1 run records verbatim (`live-poison-v2-g35fl`, `0/180` non-errored cases).
 - **No live comparison is claimed between `dual-context` and `dual-context-v2`** until the run completes. Resume after quota reset without switching models:
 
 ```bash
